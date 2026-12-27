@@ -30,6 +30,5 @@
       }
     ]
   },
-  "scripts": { "dev": "npm run watch", "build": "npm run build" },
-  "sourceIgnores": ["index.html"]
+  "scripts": { "dev": "npm run watch", "build": "npm run build" }
 }
