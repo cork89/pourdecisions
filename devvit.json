@@ -1,0 +1,35 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "pourdecisionsapp",
+  "post": {
+    "dir": "public",
+    "entrypoints": {
+      "default": { "entry": "splash.html", "height": "tall" },
+      "game": { "entry": "game.html" }
+    }
+  },
+  "server": { "dir": "dist/server", "entry": "index.js" },
+  "permissions": {
+    "redis": true,
+    "reddit": { "enable": true, "asUser": ["SUBMIT_COMMENT"] }
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-shop": { "endpoint": "/internal/cron/daily", "cron": "0 5 * * *" }
+    }
+  },
+  "triggers": { "onAppInstall": "/internal/on/install" },
+  "menu": {
+    "items": [
+      {
+        "label": "Post today's shop",
+        "description": "Create a new Pour Decisions post for today",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post"
+      }
+    ]
+  },
+  "scripts": { "dev": "npm run watch", "build": "npm run build" },
+  "sourceIgnores": ["index.html"]
+}

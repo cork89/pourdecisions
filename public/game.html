@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pour Decisions</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="game">
+<canvas id="bg" aria-hidden="true"></canvas>
+<div id="app">
+  <div class="hud"><span id="cash">$0</span><span class="right"><span class="timer" id="clock"></span>
+    <button id="mute" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button></span></div>
+  <div class="orders" id="orders"></div>
+  <div id="stage"><canvas id="c" aria-label="Rotating ingredient pipe above a glass"></canvas></div>
+  <div class="bar">
+    <div class="hint" id="hint"></div>
+    <button id="rev" aria-label="Reverse the pipe"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M8.5 21A16 16 0 0 1 35 12.5M39.5 27A16 16 0 0 1 13 35.5"/><path d="M41 6v13H28zM7 42V29h13z" fill="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+    <button id="lever" aria-label="Pour"><span id="grip">Pour</span></button>
+    <button class="dump" id="dump">Dump</button>
+  </div>
+</div>
+<div id="overlay"><div class="card" id="card"></div></div>
+<button id="testBtn" hidden>Test</button>
+<div id="test" hidden></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

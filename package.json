@@ -1,0 +1,30 @@
+{
+  "name": "pourdecisionsapp",
+  "version": "0.0.0",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "dev": "devvit playtest",
+    "local": "node dev/local.ts",
+    "test": "tsc --noEmit && node --test 'src/**/*.test.ts'",
+    "build": "npm run build:client -- --minify && npm run build:server -- --minify",
+    "build:client": "esbuild src/client/main.js --bundle --format=esm --target=es2022 --outfile=public/main.js --log-level=warning",
+    "build:server": "esbuild src/server/index.ts --bundle --format=cjs --platform=node --target=node22 --outdir=dist/server --log-level=warning",
+    "watch": "sh -c 'trap \"kill 0\" EXIT; npm run build:client -- --watch=forever & npm run build:server -- --watch=forever & wait'",
+    "login": "devvit login",
+    "launch": "npm test && devvit publish"
+  },
+  "devDependencies": {
+    "@devvit/web": "0.15.9",
+    "@hono/node-server": "^2.2.0",
+    "@types/node": "^24.0.0",
+    "devvit": "0.15.9",
+    "esbuild": "^0.28.2",
+    "hono": "^5.0.6",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
