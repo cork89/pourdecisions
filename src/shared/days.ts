@@ -15,9 +15,7 @@ export type Info = {
   started: boolean;
   run: string | null;
   result: Result | null;
-  commented: boolean;
   streak: number;
-  players: number;
   top: Row[];
   me: Row | null;
 };

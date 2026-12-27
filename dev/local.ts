@@ -14,7 +14,7 @@ const rivals = { espresso_emma: 71_300, latte_larry: 88_900, boba_fett_fan: 104_
 for (const [member, score] of Object.entries(rivals)) await redis.zAdd(`board:${gameDay(Date.now())}`, { member, score });
 
 // Today's post, made the way the daily job makes it, so it has a number.
-await createApp({ redis, reddit, context: { username: undefined, subredditName: 'local_dev', postId: undefined, postData: undefined } }).request('/internal/cron/daily', { method: 'POST' });
+await createApp({ redis, reddit, context: { username: undefined, subredditName: 'local_dev', postData: undefined } }).request('/internal/cron/daily', { method: 'POST' });
 
 const types: Record<string, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 createServer(
@@ -25,7 +25,6 @@ createServer(
       const context = {
         username: from.has('guest') ? undefined : from.get('user') || 'you',
         subredditName: 'local_dev',
-        postId: 't3_local' as const,
         postData: from.get('day') ? { day: from.get('day')! } : undefined,
       };
       return createApp({ redis, reddit, context }).fetch(req);

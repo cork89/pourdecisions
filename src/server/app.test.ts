@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakes } from '../../dev/fakes.ts';
-import { addDays, gameDay, isDay, shopOn, tally } from '../shared/days.ts';
+import { addDays, gameDay, isDay, scoreText, shopOn, tally } from '../shared/days.ts';
+import { canMake } from '../shared/shops.ts';
 import { createApp } from './app.ts';
 
 const GOOD = { time: 90, marks: 'gggyggrgg' };
@@ -9,7 +10,7 @@ const GOOD = { time: 90, marks: 'gggyggrgg' };
 function setup(subredditName = 'pourdecisions') {
   const f = fakes();
   const clock = { now: Date.parse('2026-12-28T12:00:00Z') }; // a Monday
-  const context: any = { username: 'ana', subredditName, postId: 't3_1', postData: { day: '2026-12-28' } };
+  const context: any = { username: 'ana', subredditName, postData: { day: '2026-12-28' } };
   const app = createApp({ ...f, context, now: () => clock.now });
   const call = async (path: string, body: object = {}) => {
     const res = await app.request(path, { method: 'POST', body: JSON.stringify(body) });
@@ -32,6 +33,12 @@ test('days: weekday shop and the 05:00 UTC changeover', () => {
   assert.equal(isDay('2026-02-30'), false);
   assert.equal(isDay('garbage'), false);
   assert.equal(tally('ggyrx'), '3 drinks, 1 dump, 1 walkout');
+  assert.match(scoreText('2026-12-28', 3, GOOD), /^Pour Decisions #3 · Coffee Shop\n\n\$100 in 1:30 · 8 drinks, 1 dump\n/);
+});
+
+test('layers can go in any order, but only the right ones', () => {
+  for (const made of ['', 'F', 'MM', 'FMEM', 'EMMF']) assert.equal(canMake('EMMF', made), true, made);
+  for (const made of ['C', 'EE', 'MMM', 'EMFF']) assert.equal(canMake('EMMF', made), false, made);
 });
 
 test('one scored try: the first finish stands', async () => {
@@ -39,7 +46,7 @@ test('one scored try: the first finish stands', async () => {
   assert.equal((await s.play('ana')).data.result.time, 90);
   const again = await s.play('ana', { ...GOOD, time: 40 });
   assert.equal(again.data.result.time, 90);
-  assert.equal(again.data.players, 1);
+  assert.equal(again.data.top.length, 1);
 });
 
 test('leaderboard ranks fastest first and marks the player', async () => {
@@ -59,7 +66,7 @@ test('a failed leaderboard write is repaired by a retry', async () => {
   assert.equal((await s.call('/api/init')).data.me, null);
   s.redis.zAdd = zAdd;
   const { data } = await s.call('/api/finish', GOOD);
-  assert.deepEqual([data.me.rank, data.players, data.streak], [1, 1, 1]);
+  assert.deepEqual([data.me.rank, data.top.length, data.streak], [1, 1, 1]);
   assert.equal((await s.call('/api/finish', GOOD)).data.streak, 1);
 });
 
@@ -98,7 +105,7 @@ test('logged-out players can look but not save', async () => {
   const s = setup();
   s.context.username = undefined;
   assert.equal((await s.call('/api/init')).status, 200);
-  for (const p of ['start', 'save', 'finish', 'comment']) assert.equal((await s.call(`/api/${p}`, GOOD)).status, 401);
+  for (const p of ['start', 'save', 'finish']) assert.equal((await s.call(`/api/${p}`, GOOD)).status, 401);
 });
 
 test('changing the day and resetting work only in a test subreddit', async () => {
@@ -110,21 +117,7 @@ test('changing the day and resetting work only in a test subreddit', async () =>
   await dev.play('ana');
   await dev.call('/api/reset', { all: true });
   const { data } = await dev.call('/api/init');
-  assert.deepEqual([data.result, data.players, data.streak], [null, 0, 0]);
-});
-
-test('score comment: posted once, as the player, under the pinned comment', async () => {
-  const s = setup();
-  assert.equal((await s.call('/api/comment')).status, 400);
-  await s.call('/internal/cron/daily');
-  s.context.postId = 't3_1';
-  await s.play('ana');
-  await s.call('/api/comment');
-  await s.call('/api/comment');
-  assert.equal(s.comments.length, 2);
-  assert.deepEqual([s.comments[0].runAs, s.comments[0].sticky, s.comments[0].replyTo], ['APP', true, 't3_1']);
-  assert.deepEqual([s.comments[1].runAs, s.comments[1].replyTo], ['USER', 't1_1']);
-  assert.match(s.comments[1].text, /Pour Decisions #1 · Coffee Shop\n\n\$100 in 1:30 · 8 drinks, 1 dump/);
+  assert.deepEqual([data.result, data.top.length, data.streak], [null, 0, 0]);
 });
 
 test('daily job posts each day once and can retry after a failure', async () => {

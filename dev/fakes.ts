@@ -19,7 +19,6 @@ export function fakes() {
     del: async (...ks: string[]) => ks.forEach((k) => (hashes.delete(k), boards.delete(k))),
     zAdd: async (k: string, ...ms: { member: string; score: number }[]) => (ms.forEach((m) => board(k).set(m.member, m.score)), ms.length),
     zRem: async (k: string, ms: string[]) => ms.filter((m) => board(k).delete(m)).length,
-    zCard: async (k: string) => board(k).size,
     zRange: async (k: string, a: number, b: number) => sorted(k).slice(a, b + 1),
     zRank: async (k: string, m: string) => {
       const i = sorted(k).findIndex((r) => r.member === m);
@@ -27,14 +26,8 @@ export function fakes() {
     },
   };
   const posts: any[] = [];
-  const comments: any[] = [];
   const reddit = {
     submitCustomPost: async (o: any) => (posts.push(o), { id: `t3_${posts.length}`, url: '#' }),
-    submitComment: async (o: any) => {
-      const c = { ...o, id: `t1_${comments.length + 1}`, replyTo: o.id, distinguish: async (sticky: boolean) => void (c.sticky = sticky) };
-      comments.push(c);
-      return c;
-    },
   };
-  return { redis: redis as unknown as Deps['redis'], reddit: reddit as unknown as Deps['reddit'], posts, comments };
+  return { redis: redis as unknown as Deps['redis'], reddit: reddit as unknown as Deps['reddit'], posts };
 }

@@ -1,6 +1,6 @@
 import {context, requestExpandedMode, showLoginPrompt, showShareSheet} from '@devvit/web/client';
 import {addDays, clock, DAYS, GOAL, numbered, scoreText, shopOn, squares, tally, toDate} from '../shared/days.ts';
-import {SHOPS} from '../shared/shops.ts';
+import {canMake, SHOPS} from '../shared/shops.ts';
 
 // splash.html (inside the post) and game.html (expanded) share this file.
 const SPLASH = document.body.dataset.view === 'splash';
@@ -127,18 +127,20 @@ function trySer(c) {
   const cup = S.cups[c];
   if (cup.layers.length < FULL || cup.serve || cup.pour) return false;
   const key = cup.layers.join('');
-  let hit = null;
-  for (const o of S.orders) if (o && o.d.r === key && (!hit || o.left < hit.left)) hit = o;
+  // The right layers in the wrong order still sell, for half. An exact match always comes first.
+  const most = list => list.sort((a, b) => a.left - b.left)[0], open = S.orders.filter(Boolean);
+  const exact = most(open.filter(o => o.d.r === key)), hit = exact || most(open.filter(o => canMake(o.d.r, key)));
   if (!hit) return false;
   S.combo++; S.served++;
   const took = S.time - S.markAt; S.markAt = S.time;
   S.marks += took <= 15 ? 'g' : took <= 25 ? 'y' : 'o';
   const tip = Math.ceil(hit.left / hit.max * 4) + Math.min(S.combo - 1, 5);
-  S.cash += hit.d.pay + tip;
+  const pay = exact ? hit.d.pay + tip : Math.floor((hit.d.pay + tip) / 2);
+  S.cash += pay;
   S.orders[S.orders.indexOf(hit)] = null;
   if (!S.orders.some(Boolean)) S.next = Math.min(S.next, 1.2);
   cup.serve = .0001;
-  S.floats.push({c, text:`${hit.d.name}  +$${hit.d.pay + tip}` + (S.combo > 1 ? `  (${S.combo} in a row)` : ''), t:0});
+  S.floats.push({c, text:`${exact ? '' : 'Mixed up '}${hit.d.name}  +$${pay}` + (S.combo > 1 ? `  (${S.combo} in a row)` : ''), t:0});
   if (S.cash >= GOAL) { S.won = .0001; sfx.win(); } else sfx.ding();
   drawOrders(); syncHud(); saveRun(true);
   return true;
@@ -250,9 +252,10 @@ function syncHud() {
 }
 function syncBar() {
   if (SPLASH) return;
-  const cup = S.cups[0], btn = $('dump'), key = cup.layers.join(''), fits = S.orders.filter(o => o && o.d.r.startsWith(key));
+  const cup = S.cups[0], btn = $('dump'), key = cup.layers.join(''), fits = S.orders.filter(o => o && canMake(o.d.r, key));
+  const neat = fits.filter(o => o.d.r.startsWith(key)), names = list => list.map(o => o.d.name).join(' or ');
   const bad = !!key && !fits.length && !cup.serve;
-  $('hint').textContent = !key || cup.serve ? (S.mode === 'practice' ? 'Practice round' : '') : bad ? 'No order for this' : fits.map(o => o.d.name).join(' or ');
+  $('hint').textContent = !key || cup.serve ? (S.mode === 'practice' ? 'Practice round' : '') : bad ? 'No order for this' : neat.length ? names(neat) : `Half price: ${names(fits)}`;
   $('hint').classList.toggle('bad', bad); btn.classList.toggle('need', bad);
   btn.disabled = !key || !!cup.serve;
   btn.textContent = waste(cup) && !cup.serve ? `Dump -$${waste(cup)}` : 'Dump';
@@ -314,8 +317,7 @@ function board() {
   if (!info.top.length) return '';
   const rows = info.top.slice(0, 5);
   if (info.me && !rows.some(r => r.rank === info.me.rank)) rows.push(info.me);
-  return `<ol class="board">${rows.map(r => `<li${r.rank === info.me?.rank ? ' class="me"' : ''}><span>${r.rank}</span><b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('')}</ol>
-    <p class="count">${info.players} ${info.players === 1 ? 'player has' : 'players have'} finished</p>`;
+  return `<ol class="board">${rows.map((r, i) => `<li class="${r.rank === info.me?.rank ? 'me' : ''}${i && r.rank > rows[i - 1].rank + 1 ? ' gap' : ''}"><span>${r.rank}</span><b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('')}</ol>`;
 }
 function home() {
   reset(seedOf(day), 'idle'); drawOrders(); syncHud(); syncBar();
@@ -326,7 +328,7 @@ function home() {
   }
   card(`${head}
     <p>Race to <b>$${GOAL}</b>. Your time is your score. You get one scored try, then unlimited practice.</p>
-    <p><b>Pull the lever</b> or tap the glass to pour what's above it. Build each order from the bottom up. The <b>round arrow button</b> reverses the pipe.</p>
+    <p><b>Pull the lever</b> or tap the glass to pour what's above it. Build each order from the bottom up, or mix up the layers and get half price. The <b>round arrow button</b> reverses the pipe.</p>
     <p>Dumping costs $${WASTE} a layer. Serve fast for bigger tips, before customers walk out.</p>
     ${info.streak ? `<p><b>${info.streak} ${info.streak === 1 ? 'day' : 'days'}</b> in a row so far.</p>` : ''}
     <button class="go" id="go">Open the shop</button>
@@ -339,25 +341,17 @@ function showPractice(r) {
 }
 function showResult() {
   const r = mine.result, main = info.unsaved ? '<button class="go" id="retry">Save my time</button>'
-    : !user ? '<button class="go" id="login">Log in</button>'
-    : `<button class="go" id="comment"${info.commented ? ' disabled' : ''}>${info.commented ? 'Commented' : 'Comment my score'}</button>`;
-  card(`<p class="shop">${title()} · ${shop.name}</p>
+    : !user ? '<button class="go" id="login">Log in</button>' : '';
+  card(`${no ? `<span class="no">#${no}</span>` : ''}
     <h1>$${GOAL} in ${clock(r.time)}</h1>
-    <p>${tally(r.marks)}.</p>
     <div class="marks" aria-hidden="true">${squares(r.marks)}</div>
     ${info.unsaved ? "<p>Your time hasn't been saved. Check your connection and try again.</p>" : !user ? '<p>Log in to put this time on the leaderboard and start a streak.</p>' : ''}
     ${board()}
     ${info.streak ? `<p>Streak: <b>${info.streak} ${info.streak === 1 ? 'day' : 'days'}</b></p>` : ''}
     ${main}
-    <div class="row"><button class="alt" id="share">Share</button><button class="alt" id="again">Practice</button></div>
-    <small>Next up: ${shopOn(addDays(day, 1)).name}</small>`,
-    {again:startPractice, login:() => showLoginPrompt(), retry:async () => { await submit(r); showResult(); }, comment:commentScore,
+    <div class="row"><button class="${main ? 'alt' : 'go'}" id="share">Share</button><button class="alt" id="again">Practice</button></div>`,
+    {again:startPractice, login:() => showLoginPrompt(), retry:async () => { await submit(r); showResult(); },
       share:() => showShareSheet({title:numbered('Pour Decisions', no), text:`${scoreText(day, no, r)}\n\nCan you beat my time?`}).catch(() => {})});
-}
-async function commentScore(e) {
-  const b = e.currentTarget; b.disabled = true; b.textContent = 'Posting…';
-  try { await api('comment'); info.commented = true; b.textContent = 'Commented'; }
-  catch { b.disabled = false; b.textContent = "Couldn't post. Try again"; }
 }
 
 /* ---------- opening a day ---------- */
@@ -384,9 +378,9 @@ async function open() {
 function syncSplash() {
   $('title').textContent = shop.name; $('when').textContent = title();
   if (!info) return;
-  const r = mine.result, n = info.players;
+  const r = mine.result;
   $('open').textContent = r ? 'See the leaderboard' : mine.run ? 'Resume' : 'Open the shop';
-  $('blurb').textContent = r ? `You made $${GOAL} in ${clock(r.time)}${info.me ? `, ${info.me.rank === 1 ? 'the fastest' : '#' + info.me.rank} of ${n}` : ''}.`
+  $('blurb').textContent = r ? `You made $${GOAL} in ${clock(r.time)}.`
     : mine.run ? `Your run is paused at $${mine.run.cash}.`
     : info.top.length ? `Race to $${GOAL}. Time to beat: ${exact(info.top[0].time)}` : `Race to $${GOAL}. One scored try.`;
 }
@@ -484,7 +478,8 @@ function drawNozzle(i, G) {
   rr(x - w * .03, y - h * .06, w * 1.06, h * .14, h * .05); g.fill();
   rr(x + w * .2, y + h * .57, w * .6, h * .1, h * .04); g.fill();
   g.fillStyle = ing.text; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `800 ${Math.min(16, w * .175)}px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui`;
+  const font = z => g.font = `800 ${z}px ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui`, size = Math.min(16, w * .175);
+  font(size); font(size * Math.min(1, w * .76 / g.measureText(ing.name).width));   // long names shrink to stay inside the hopper
   g.fillText(ing.name, p.x, y + h * .36);
   const fade = p.s < 0 ? .5 : .38 * Math.min(1, (1 - p.s) * 2);
   if (fade > .01) { g.globalAlpha = fade; hopper(x - 2, y - h * .07, w + 4, h * .7); g.fillStyle = shade(shop.wall, -.4); g.fill(); g.globalAlpha = 1; }

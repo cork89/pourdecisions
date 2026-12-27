@@ -1,24 +1,23 @@
 import type { Context as DevvitContext, reddit as Reddit, redis as Redis } from '@devvit/web/server';
 import type { UiResponse } from '@devvit/web/shared';
 import { Hono, type Context } from 'hono';
-import { addDays, gameDay, GOAL, isDay, numbered, scoreText, served, shopOn, type Info, type Result } from '../shared/days.ts';
+import { addDays, gameDay, GOAL, isDay, numbered, served, shopOn, type Info, type Result } from '../shared/days.ts';
 
 export type Deps = {
   redis: Pick<
     typeof Redis,
-    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'hLen' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank' | 'zCard'
+    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'hLen' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank'
   >;
-  reddit: Pick<typeof Reddit, 'submitCustomPost' | 'submitComment'>;
-  context: Pick<DevvitContext, 'username' | 'subredditName' | 'postId' | 'postData'>;
+  reddit: Pick<typeof Reddit, 'submitCustomPost'>;
+  context: Pick<DevvitContext, 'username' | 'subredditName' | 'postData'>;
   now?: () => number;
 };
 
 // Redis layout, separate for every subreddit the app is installed in:
-//   u:<username>  hash    <day>:start | run | result | comment, and streak ("<last day>:<count>")
+//   u:<username>  hash    <day>:start | run | result, and streak ("<last day>:<count>")
 //   board:<day>   sorted  username -> time in milliseconds
 //   posts         hash    <day> -> post id, so the daily job never posts a day twice
 //   numbers       hash    <day> -> post number: 1 for the first day posted here, then 2, 3...
-//   prompts       hash    <post id> -> pinned comment that score comments reply to
 const userKey = (name: string) => `u:${name}`;
 const boardKey = (day: string) => `board:${day}`;
 
@@ -39,14 +38,13 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
 
   async function info(day: string): Promise<Info> {
     const name = context.username;
-    const [no, top, players, mine, place] = await Promise.all([
+    const [no, top, mine, place] = await Promise.all([
       numberOf(day),
       redis.zRange(boardKey(day), 0, 9, { by: 'rank' }),
-      redis.zCard(boardKey(day)),
-      name ? redis.hMGet(userKey(name), [`${day}:start`, `${day}:run`, `${day}:result`, `${day}:comment`, 'streak']) : [],
+      name ? redis.hMGet(userKey(name), [`${day}:start`, `${day}:run`, `${day}:result`, 'streak']) : [],
       name ? redis.zRank(boardKey(day), name) : undefined,
     ]);
-    const [start, run, saved, comment, streak] = mine;
+    const [start, run, saved, streak] = mine;
     const result: Result | null = saved ? JSON.parse(saved) : null;
     const [last, count] = (streak ?? '').split(':');
     return {
@@ -56,9 +54,7 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
       started: !!start,
       run: run ?? null,
       result,
-      commented: !!comment,
       streak: last === day || last === addDays(day, -1) ? Number(count) : 0,
-      players,
       top: top.map((r, i) => ({ rank: i + 1, name: r.member, time: r.score / 1000 })),
       me: name && result && place != null ? { rank: place + 1, name, time: result.time } : null,
     };
@@ -119,23 +115,6 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     await redis.hSet(key, { streak: `${day}:${last === addDays(day, -1) ? Number(count) + 1 : 1}` });
   }
 
-  app.post('/api/comment', async (c) => {
-    const { day } = await body(c);
-    const { username, postId } = context;
-    if (!username || !postId) return c.json({ error: 'log in first' }, 401);
-    const key = userKey(username);
-    const saved = await redis.hGet(key, `${day}:result`);
-    if (!saved) return c.json({ error: 'no score yet' }, 400);
-    if (!(await redis.hSetNX(key, `${day}:comment`, '1'))) return c.json({ ok: true });
-    try {
-      await reddit.submitComment({ id: await promptFor(postId), text: scoreText(day, await numberOf(day), JSON.parse(saved)), runAs: 'USER' });
-    } catch (e) {
-      await redis.hDel(key, [`${day}:comment`]);
-      throw e;
-    }
-    return c.json({ ok: true });
-  });
-
   app.post('/api/reset', async (c) => {
     const { day, all } = await body(c);
     if (!testing()) return c.json({ error: 'test subreddits only' }, 403);
@@ -145,26 +124,13 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     const days = all ? new Set((await redis.hKeys(key)).map((f) => f.split(':')[0]!).filter(isDay)) : [day];
     for (const d of days) {
       await redis.zRem(boardKey(d), [name]);
-      await redis.hDel(key, ['start', 'run', 'result', 'comment'].map((f) => `${d}:${f}`));
+      await redis.hDel(key, ['start', 'run', 'result'].map((f) => `${d}:${f}`));
     }
     if (all) await redis.del(key);
     return c.json({ ok: true });
   });
 
   /* ---------- posts ---------- */
-  type T1 = `t1_${string}`;
-  type T3 = `t3_${string}`;
-
-  // Reddit's rules: score comments must reply to one pinned comment, not fill the thread.
-  async function promptFor(postId: T3): Promise<T1> {
-    const known = await redis.hGet('prompts', postId);
-    if (known) return known as T1;
-    const comment = await reddit.submitComment({ id: postId, text: 'Post your time here once the shop is closed.', runAs: 'APP' });
-    await redis.hSet('prompts', { [postId]: comment.id });
-    await comment.distinguish(true);
-    return comment.id;
-  }
-
   async function postShop(day: string) {
     const shop = shopOn(day);
     // Counts days posted, not days passed. Posting a day again reuses its number.
@@ -179,8 +145,6 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     });
     await redis.hSet('posts', { [day]: post.id });
     await redis.hSet('numbers', { [day]: String(no) });
-    // The post matters more than its pinned comment, which /api/comment can still create later.
-    await promptFor(post.id).catch((e) => console.error('pinned comment failed', e));
     return post;
   }
 

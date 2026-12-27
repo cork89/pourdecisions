@@ -5,6 +5,12 @@ export type Shop = {
   fruit?: string[]; ing: Ing[]; drinks: Drink[];
 };
 
+/** Can these layers still become this recipe, ignoring the order they went in? */
+export const canMake = (recipe: string, layers: string) => {
+  let left = recipe;
+  return [...layers].every((k) => left.includes(k) && ((left = left.replace(k, '')), true));
+};
+
 // One shop per weekday, indexed by Date.getDay() (0 = Sunday).
 // ing:    [id, label, color, label color, stream width, texture]. Order matters: it is the
 //         sequence in which ingredients arrive over the glass.

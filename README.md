@@ -7,7 +7,7 @@ It is made for any community that enjoys quick daily games. Everyone who opens a
 ## How to play
 
 1. Open the post and tap **Open the shop**.
-2. Read the order tickets at the top. Build each drink from the bottom layer up.
+2. Read the order tickets at the top. Build each drink from the bottom layer up. The right layers in the wrong order still sell, for half the price and tip.
 3. **Pull the lever** (or tap the glass) to pour whatever is above it.
 4. The **round arrow button** reverses the pipe.
 5. **Dump** empties the glass, but costs $2 a layer.
@@ -17,11 +17,10 @@ Your time to reach $100 is your score. You get one scored try per post, and unli
 
 On a keyboard: Space pours, R reverses, D dumps, M mutes.
 
-## Leaderboard, streaks and comments
+## Leaderboard and streaks
 
-- Logged-in players appear on that day's leaderboard, fastest first.
+- Logged-in players appear on that day's leaderboard, fastest first. Once you finish, your own rank is always shown, even if you're far down the list.
 - Playing each day's shop on its own day builds a streak.
-- **Comment my score** posts your result as a comment from your account, as a reply to the pinned comment. It only happens if you press the button.
 - You can play logged out. Log in afterwards to add your time to the leaderboard.
 
 ## For moderators
@@ -32,7 +31,7 @@ Posts are numbered as they are created: the first day posted in your subreddit i
 
 ## Data
 
-For each player the app stores their Reddit username, their run and result for each day, whether they commented their score, and their streak. It is kept in the app's own Reddit-hosted storage and used only to run the game. Nothing is sent outside Reddit.
+For each player the app stores their Reddit username, their run and result for each day, and their streak. It is kept in the app's own Reddit-hosted storage and used only to run the game. Nothing is sent outside Reddit.
 
 ## Development
 
