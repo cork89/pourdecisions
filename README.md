@@ -26,7 +26,9 @@ On a keyboard: Space pours, R reverses, D dumps, M mutes.
 
 ## For moderators
 
-Install the app and it posts that day's shop straight away, then a new one every day at 05:00 UTC. There is nothing to configure. To post today's shop again, open the subreddit menu and choose **Post today's shop**. Both posts share one leaderboard.
+Install the app and it posts that day's shop straight away, then a new one every day at 05:00 UTC. There is nothing to configure. To post today's shop again, open the subreddit menu and choose **Post today's shop**. Both posts share one leaderboard and one number.
+
+Posts are numbered as they are created: the first day posted in your subreddit is #1, the next is #2, and so on.
 
 ## Data
 
@@ -48,5 +50,3 @@ In a subreddit whose name ends in `_dev`, and in local play, a **Test** button l
 - `src/server/app.ts`: scores, streaks, leaderboard and daily posts
 - `public`: pages and styles
 - `dev`: local runner and fakes
-
-Before launch, set `LAUNCH` in `src/shared/days.ts` to the date that should count as #1.

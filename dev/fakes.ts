@@ -15,6 +15,7 @@ export function fakes() {
     hSetNX: async (k: string, f: string, v: string) => (hash(k).has(f) ? 0 : (hash(k).set(f, v), 1)),
     hDel: async (k: string, fs: string[]) => fs.filter((f) => hash(k).delete(f)).length,
     hKeys: async (k: string) => [...hash(k).keys()],
+    hLen: async (k: string) => hash(k).size,
     del: async (...ks: string[]) => ks.forEach((k) => (hashes.delete(k), boards.delete(k))),
     zAdd: async (k: string, ...ms: { member: string; score: number }[]) => (ms.forEach((m) => board(k).set(m.member, m.score)), ms.length),
     zRem: async (k: string, ms: string[]) => ms.filter((m) => board(k).delete(m)).length,

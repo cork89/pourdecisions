@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakes } from '../../dev/fakes.ts';
-import { addDays, dayNo, gameDay, isDay, shopOn, tally } from '../shared/days.ts';
+import { addDays, gameDay, isDay, shopOn, tally } from '../shared/days.ts';
 import { createApp } from './app.ts';
 
 const GOOD = { time: 90, marks: 'gggyggrgg' };
@@ -24,9 +24,8 @@ function setup(subredditName = 'pourdecisions') {
   return { ...f, clock, context, call, play };
 }
 
-test('days: weekday shop, numbering and the 05:00 UTC changeover', () => {
+test('days: weekday shop and the 05:00 UTC changeover', () => {
   assert.equal(shopOn('2026-12-28').name, 'Coffee Shop');
-  assert.equal(dayNo('2026-12-27'), 1);
   assert.equal(gameDay(Date.parse('2026-12-28T04:59:00Z')), '2026-12-27');
   assert.equal(gameDay(Date.parse('2026-12-28T05:00:00Z')), '2026-12-28');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
@@ -117,13 +116,15 @@ test('changing the day and resetting work only in a test subreddit', async () =>
 test('score comment: posted once, as the player, under the pinned comment', async () => {
   const s = setup();
   assert.equal((await s.call('/api/comment')).status, 400);
+  await s.call('/internal/cron/daily');
+  s.context.postId = 't3_1';
   await s.play('ana');
   await s.call('/api/comment');
   await s.call('/api/comment');
   assert.equal(s.comments.length, 2);
   assert.deepEqual([s.comments[0].runAs, s.comments[0].sticky, s.comments[0].replyTo], ['APP', true, 't3_1']);
   assert.deepEqual([s.comments[1].runAs, s.comments[1].replyTo], ['USER', 't1_1']);
-  assert.match(s.comments[1].text, /Pour Decisions #2 · Coffee Shop\n\n\$100 in 1:30 · 8 drinks, 1 dump/);
+  assert.match(s.comments[1].text, /Pour Decisions #1 · Coffee Shop\n\n\$100 in 1:30 · 8 drinks, 1 dump/);
 });
 
 test('daily job posts each day once and can retry after a failure', async () => {
@@ -135,6 +136,23 @@ test('daily job posts each day once and can retry after a failure', async () => 
   await s.call('/internal/cron/daily');
   await s.call('/internal/on/install');
   assert.equal(s.posts.length, 1);
-  assert.equal(s.posts[0].title, 'Pour Decisions #2: Coffee Shop');
-  assert.deepEqual(s.posts[0].postData, { day: '2026-12-28' });
+  assert.equal(s.posts[0].title, 'Pour Decisions #1: Coffee Shop');
+  assert.deepEqual(s.posts[0].postData, { day: '2026-12-28', no: 1 });
+});
+
+test('posts are numbered in the order their days are posted', async () => {
+  const s = setup();
+  assert.equal((await s.call('/api/init')).data.no, null);
+  await s.call('/internal/on/install');
+  await s.call('/internal/menu/post'); // same day again: same number
+  s.clock.now += 3 * 864e5; // days without a post leave no gap
+  const submit = s.reddit.submitCustomPost;
+  s.reddit.submitCustomPost = async () => { throw new Error('reddit is down'); };
+  await s.call('/internal/cron/daily'); // a failed post doesn't use one up
+  s.reddit.submitCustomPost = submit;
+  await s.call('/internal/cron/daily');
+  assert.deepEqual(s.posts.map((p) => p.postData.no), [1, 1, 2]);
+  assert.equal((await s.call('/api/init')).data.no, 1);
+  s.context.postData = s.posts[2].postData;
+  assert.equal((await s.call('/api/init')).data.no, 2);
 });

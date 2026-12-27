@@ -1,5 +1,5 @@
 import {context, requestExpandedMode, showLoginPrompt, showShareSheet} from '@devvit/web/client';
-import {addDays, clock, DAYS, dayNo, GOAL, scoreText, shopOn, squares, tally, toDate} from '../shared/days.ts';
+import {addDays, clock, DAYS, GOAL, numbered, scoreText, shopOn, squares, tally, toDate} from '../shared/days.ts';
 import {SHOPS} from '../shared/shops.ts';
 
 // splash.html (inside the post) and game.html (expanded) share this file.
@@ -13,7 +13,7 @@ const ease = t => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 let S, paused = false;
-let day, shop, ING, BY, DRINKS;
+let day, no, shop, ING, BY, DRINKS;               // no: the post's number, given out when it was created
 
 /* ---------- days ---------- */
 const seedOf = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
@@ -60,6 +60,7 @@ function saveRun(send) {
 async function load() {
   info = await api('init');
   if (info.day !== day) setShop(info.day);
+  no = info.no;
   const here = read(user), guest = user ? read() : {};
   const saved = info.run ? JSON.parse(info.run) : null;
   const local = here.run || !info.started && guest.run;
@@ -301,7 +302,7 @@ function demo() {
 }
 
 /* ---------- cards ---------- */
-const title = k => `${DAYS[toDate(k).getUTCDay()]} · #${dayNo(k)}`;
+const title = () => DAYS[toDate(day).getUTCDay()] + (no ? ` · #${no}` : '');
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const exact = t => `${clock(t)}.${Math.floor(t * 10 % 10)}`;
 function card(html, actions = {}) {
@@ -319,7 +320,7 @@ function board() {
 function home() {
   reset(seedOf(day), 'idle'); drawOrders(); syncHud(); syncBar();
   if (mine.result) return showResult();
-  const head = `<p class="shop">${title(day)}</p><h1>${shop.name}</h1>`;
+  const head = `<p class="shop">${title()}</p><h1>${shop.name}</h1>`;
   if (mine.run) {
     return card(`${head}<p>Your run is paused at <b>$${mine.run.cash}</b> and <b>${clock(mine.run.time)}</b>.</p><button class="go" id="go">Resume</button>`, {go:resume});
   }
@@ -340,7 +341,7 @@ function showResult() {
   const r = mine.result, main = info.unsaved ? '<button class="go" id="retry">Save my time</button>'
     : !user ? '<button class="go" id="login">Log in</button>'
     : `<button class="go" id="comment"${info.commented ? ' disabled' : ''}>${info.commented ? 'Commented' : 'Comment my score'}</button>`;
-  card(`<p class="shop">${title(day)} · ${shop.name}</p>
+  card(`<p class="shop">${title()} · ${shop.name}</p>
     <h1>$${GOAL} in ${clock(r.time)}</h1>
     <p>${tally(r.marks)}.</p>
     <div class="marks" aria-hidden="true">${squares(r.marks)}</div>
@@ -351,7 +352,7 @@ function showResult() {
     <div class="row"><button class="alt" id="share">Share</button><button class="alt" id="again">Practice</button></div>
     <small>Next up: ${shopOn(addDays(day, 1)).name}</small>`,
     {again:startPractice, login:() => showLoginPrompt(), retry:async () => { await submit(r); showResult(); }, comment:commentScore,
-      share:() => showShareSheet({title:`Pour Decisions #${dayNo(day)}`, text:`${scoreText(day, r)}\n\nCan you beat my time?`}).catch(() => {})});
+      share:() => showShareSheet({title:numbered('Pour Decisions', no), text:`${scoreText(day, no, r)}\n\nCan you beat my time?`}).catch(() => {})});
 }
 async function commentScore(e) {
   const b = e.currentTarget; b.disabled = true; b.textContent = 'Posting…';
@@ -361,7 +362,7 @@ async function commentScore(e) {
 
 /* ---------- opening a day ---------- */
 function setShop(k) {
-  day = k; shop = shopOn(day);
+  day = k; no = k === context.postData?.day ? context.postData.no : null; shop = shopOn(day);
   ING = shop.ing.map(([id, name, color, text, w, tex, bits]) => ({id, name, color, text, w, tex, bits}));
   BY = Object.fromEntries(ING.map(i => [i.id, i]));
   DRINKS = shop.drinks.map(([name, r, pay, tier]) => ({name, r, pay, tier}));
@@ -371,7 +372,7 @@ function setShop(k) {
   drawOrders(); syncHud(); syncBar(); resize();
 }
 async function open() {
-  if (!SPLASH) card(`<p class="shop">${title(day)}</p><h1>${shop.name}</h1><p>Opening…</p>`);
+  if (!SPLASH) card(`<p class="shop">${title()}</p><h1>${shop.name}</h1><p>Opening…</p>`);
   try { await load(); }
   catch {
     if (SPLASH) return;                          // the button still opens the game, which can retry
@@ -381,7 +382,7 @@ async function open() {
   syncTest();
 }
 function syncSplash() {
-  $('title').textContent = shop.name; $('when').textContent = title(day);
+  $('title').textContent = shop.name; $('when').textContent = title();
   if (!info) return;
   const r = mine.result, n = info.players;
   $('open').textContent = r ? 'See the leaderboard' : mine.run ? 'Resume' : 'Open the shop';
@@ -422,7 +423,7 @@ function syncTest() {
     [['Reset this day', async () => { await wipe(); await open(); }], ['Reset all my days', async () => { await wipe(true); await open(); }, 'danger']],
   ];
   const box = document.createElement('div'); box.className = 'in';
-  box.innerHTML = `<div><b>${toDate(day).toUTCString().slice(0, 16)}</b> · #${dayNo(day)} · ${shop.name}${testDay ? ' (test date)' : ''}<br>
+  box.innerHTML = `<div><b>${toDate(day).toUTCString().slice(0, 16)}</b> · ${no ? '#' + no : 'never posted'} · ${shop.name}${testDay ? ' (test date)' : ''}<br>
     ${mine.result ? 'Already played' : 'Not played yet'} · ${user ? 'u/' + esc(user) : 'logged out'}<br>Orders: ${first}…</div>`;
   for (const row of rows) {
     const el = document.createElement('div'); el.className = 'row';

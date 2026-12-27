@@ -13,6 +13,9 @@ const { redis, reddit } = fakes();
 const rivals = { espresso_emma: 71_300, latte_larry: 88_900, boba_fett_fan: 104_200, mocha_mo: 131_700, decaf_dan: 162_400, tea_total: 201_000 };
 for (const [member, score] of Object.entries(rivals)) await redis.zAdd(`board:${gameDay(Date.now())}`, { member, score });
 
+// Today's post, made the way the daily job makes it, so it has a number.
+await createApp({ redis, reddit, context: { username: undefined, subredditName: 'local_dev', postId: undefined, postData: undefined } }).request('/internal/cron/daily', { method: 'POST' });
+
 const types: Record<string, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 createServer(
   getRequestListener(async (req) => {

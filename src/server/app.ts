@@ -1,12 +1,12 @@
 import type { Context as DevvitContext, reddit as Reddit, redis as Redis } from '@devvit/web/server';
 import type { UiResponse } from '@devvit/web/shared';
 import { Hono, type Context } from 'hono';
-import { addDays, dayNo, gameDay, GOAL, isDay, scoreText, served, shopOn, type Info, type Result } from '../shared/days.ts';
+import { addDays, gameDay, GOAL, isDay, numbered, scoreText, served, shopOn, type Info, type Result } from '../shared/days.ts';
 
 export type Deps = {
   redis: Pick<
     typeof Redis,
-    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank' | 'zCard'
+    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'hLen' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank' | 'zCard'
   >;
   reddit: Pick<typeof Reddit, 'submitCustomPost' | 'submitComment'>;
   context: Pick<DevvitContext, 'username' | 'subredditName' | 'postId' | 'postData'>;
@@ -17,6 +17,7 @@ export type Deps = {
 //   u:<username>  hash    <day>:start | run | result | comment, and streak ("<last day>:<count>")
 //   board:<day>   sorted  username -> time in milliseconds
 //   posts         hash    <day> -> post id, so the daily job never posts a day twice
+//   numbers       hash    <day> -> post number: 1 for the first day posted here, then 2, 3...
 //   prompts       hash    <post id> -> pinned comment that score comments reply to
 const userKey = (name: string) => `u:${name}`;
 const boardKey = (day: string) => `board:${day}`;
@@ -34,9 +35,12 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     return { ...b, day: testing() && isDay(b.day) ? b.day : posted() } as Record<string, unknown> & { day: string };
   }
 
+  const numberOf = async (day: string) => Number(await redis.hGet('numbers', day)) || null;
+
   async function info(day: string): Promise<Info> {
     const name = context.username;
-    const [top, players, mine, place] = await Promise.all([
+    const [no, top, players, mine, place] = await Promise.all([
+      numberOf(day),
       redis.zRange(boardKey(day), 0, 9, { by: 'rank' }),
       redis.zCard(boardKey(day)),
       name ? redis.hMGet(userKey(name), [`${day}:start`, `${day}:run`, `${day}:result`, `${day}:comment`, 'streak']) : [],
@@ -47,6 +51,7 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     const [last, count] = (streak ?? '').split(':');
     return {
       day,
+      no,
       testing: testing(),
       started: !!start,
       run: run ?? null,
@@ -123,7 +128,7 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     if (!saved) return c.json({ error: 'no score yet' }, 400);
     if (!(await redis.hSetNX(key, `${day}:comment`, '1'))) return c.json({ ok: true });
     try {
-      await reddit.submitComment({ id: await promptFor(postId), text: scoreText(day, JSON.parse(saved)), runAs: 'USER' });
+      await reddit.submitComment({ id: await promptFor(postId), text: scoreText(day, await numberOf(day), JSON.parse(saved)), runAs: 'USER' });
     } catch (e) {
       await redis.hDel(key, [`${day}:comment`]);
       throw e;
@@ -162,15 +167,18 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
 
   async function postShop(day: string) {
     const shop = shopOn(day);
+    // Counts days posted, not days passed. Posting a day again reuses its number.
+    const no = (await numberOf(day)) ?? (await redis.hLen('numbers')) + 1;
     const post = await reddit.submitCustomPost({
       subredditName: context.subredditName,
-      title: `Pour Decisions #${dayNo(day)}: ${shop.name}`,
+      title: `${numbered('Pour Decisions', no)}: ${shop.name}`,
       entry: 'default',
-      postData: { day },
+      postData: { day, no },
       styles: { backgroundColor: `${shop.wall}FF`, backgroundColorDark: `${shop.wall}FF` },
       textFallback: { text: `Today's shop is the ${shop.name}. Open this post on new Reddit or in the app to race to $${GOAL}.` },
     });
     await redis.hSet('posts', { [day]: post.id });
+    await redis.hSet('numbers', { [day]: String(no) });
     // The post matters more than its pinned comment, which /api/comment can still create later.
     await promptFor(post.id).catch((e) => console.error('pinned comment failed', e));
     return post;
