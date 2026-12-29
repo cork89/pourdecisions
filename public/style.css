@@ -64,7 +64,6 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .card .no{position:absolute;top:14px;right:18px;font-size:15px;font-weight:800;opacity:.75}
 .card h1{font-size:34px;line-height:1.05;margin-bottom:12px}
 .card p{font-size:16px;line-height:1.45;margin-bottom:10px;text-wrap:pretty}
-.card small{display:block;font-size:13px;opacity:.75;margin-top:14px}
 .alt{background:#eadfcd;color:var(--ink);border-radius:14px;padding:12px 22px;font-size:16px;min-height:44px;margin-top:8px}
 .shop{font-size:15px;font-weight:700;margin-bottom:4px!important;opacity:.8}
 .marks{font-size:20px;letter-spacing:2px;line-height:1.3;margin-bottom:10px;overflow-wrap:anywhere}
@@ -76,7 +75,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .board b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board span{font-variant-numeric:tabular-nums}
 .sign{display:block;text-align:center;padding:10px 16px 18px}
-.sign h1{font-size:30px;line-height:1.1}.sign p{font-size:15px}.sign .shop{margin:0!important}
+.sign h1{font-size:30px;line-height:1.1}.sign p{font-size:15px}.sign .go{margin-top:12px}
+body>.no{position:fixed;top:12px;right:16px;z-index:1;font-size:17px;font-weight:800;text-shadow:0 1px 3px #0008}
 #testBtn{position:fixed;left:50%;transform:translateX(-50%);top:max(2px,env(safe-area-inset-top));z-index:8;background:#14100d;color:#fff;border-radius:10px;padding:0 12px;min-height:34px;font-size:13px}
 #test{position:fixed;left:0;right:0;bottom:0;z-index:9;background:#14100df5;color:#fff;padding:14px 16px max(16px,env(safe-area-inset-bottom));font-size:14px;line-height:1.4;max-height:80dvh;overflow:auto}
 #test[hidden],#testBtn[hidden]{display:none}
@@ -85,7 +85,6 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #test button{background:#3a312a;color:#fff;border-radius:8px;padding:0 12px;min-height:40px;font-size:13px}
 #test button.on{background:var(--gold);color:#2c1a12}#test button.danger{background:#a33125}
 .go{background:var(--good);color:#fff;border-radius:14px;padding:14px 30px;font-size:20px;margin-top:8px}
-@media (hover:none){.keys{display:none!important}}
 @media (max-height:640px){.orders{height:122px}.ticket{padding:13px 7px 5px;gap:3px}.recipe i{font-size:10px}.hint{height:22px}#lever{height:76px}#grip{height:36px}#lever.pull #grip{transform:translateY(22px)}#rev{width:66px;height:66px}#rev svg{width:35px;height:35px}}
 @keyframes drop{from{transform:translateY(-30px);opacity:0}}
 @keyframes shake{25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}

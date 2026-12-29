@@ -305,7 +305,6 @@ function demo() {
 }
 
 /* ---------- cards ---------- */
-const title = () => DAYS[toDate(day).getUTCDay()] + (no ? ` · #${no}` : '');
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const exact = t => `${clock(t)}.${Math.floor(t * 10 % 10)}`;
 function card(html, actions = {}) {
@@ -322,17 +321,15 @@ function board() {
 function home() {
   reset(seedOf(day), 'idle'); drawOrders(); syncHud(); syncBar();
   if (mine.result) return showResult();
-  const head = `<p class="shop">${title()}</p><h1>${shop.name}</h1>`;
+  const head = `<h1>${shop.name}</h1>`;
   if (mine.run) {
     return card(`${head}<p>Your run is paused at <b>$${mine.run.cash}</b> and <b>${clock(mine.run.time)}</b>.</p><button class="go" id="go">Resume</button>`, {go:resume});
   }
   card(`${head}
-    <p>Race to <b>$${GOAL}</b>. Your time is your score. You get one scored try, then unlimited practice.</p>
-    <p><b>Pull the lever</b> or tap the glass to pour what's above it. Build each order from the bottom up, or mix up the layers and get half price. The <b>round arrow button</b> reverses the pipe.</p>
-    <p>Dumping costs $${WASTE} a layer. Serve fast for bigger tips, before customers walk out.</p>
-    ${info.streak ? `<p><b>${info.streak} ${info.streak === 1 ? 'day' : 'days'}</b> in a row so far.</p>` : ''}
-    <button class="go" id="go">Open the shop</button>
-    <small class="keys">Keys: Space pours, R reverses, D dumps, M mutes</small>`, {go:startScored});
+    <p>Race to <b>$${GOAL}</b>. Your time is your score.</p>
+    <p><b>Pull the lever</b> or tap the glass to pour what's above it. The <b>round arrow button</b> reverses the pipe.</p>
+    <p>Dumping costs money.</p>
+    <button class="go" id="go">Open the shop</button>`, {go:startScored});
 }
 function showPractice(r) {
   card(`<p class="shop">Practice · ${shop.name}</p><h1>$${GOAL} in ${clock(r.time)}</h1><p>${tally(r.marks)}.</p>
@@ -366,7 +363,7 @@ function setShop(k) {
   drawOrders(); syncHud(); syncBar(); resize();
 }
 async function open() {
-  if (!SPLASH) card(`<p class="shop">${title()}</p><h1>${shop.name}</h1><p>Opening…</p>`);
+  if (!SPLASH) card(`<h1>${shop.name}</h1><p>Opening…</p>`);
   try { await load(); }
   catch {
     if (SPLASH) return;                          // the button still opens the game, which can retry
@@ -376,13 +373,12 @@ async function open() {
   syncTest();
 }
 function syncSplash() {
-  $('title').textContent = shop.name; $('when').textContent = title();
+  $('title').textContent = shop.name; $('no').textContent = no ? `#${no}` : '';
   if (!info) return;
   const r = mine.result;
   $('open').textContent = r ? 'See the leaderboard' : mine.run ? 'Resume' : 'Open the shop';
   $('blurb').textContent = r ? `You made $${GOAL} in ${clock(r.time)}.`
-    : mine.run ? `Your run is paused at $${mine.run.cash}.`
-    : info.top.length ? `Race to $${GOAL}. Time to beat: ${exact(info.top[0].time)}` : `Race to $${GOAL}. One scored try.`;
+    : mine.run ? `Your run is paused at $${mine.run.cash}.` : '';
 }
 function boot() {
   // The post carries its own date, so everyone who opens it gets the same shop.
