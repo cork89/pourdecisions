@@ -6,7 +6,10 @@ export const GOAL = 100; // dollars to win
 export const DAY_STARTS_UTC = 5;
 
 export type Result = { time: number; marks: string }; // seconds, and one letter per event
-export type Row = { rank: number; name: string; time: number };
+export type Row = { rank: number; name: string; time: number; avatar: string | null }; // avatar: snoovatar image URL
+export const PER_PAGE = 5;
+/** One page of a day's leaderboard, counted from 0. */
+export type Board = { page: number; players: number; rows: Row[] };
 /** What the server knows about one player on one day. */
 export type Info = {
   day: string;
@@ -16,7 +19,7 @@ export type Info = {
   run: string | null;
   result: Result | null;
   streak: number;
-  top: Row[];
+  board: Board;
   me: Row | null;
 };
 

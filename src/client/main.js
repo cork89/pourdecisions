@@ -1,5 +1,5 @@
 import {context, requestExpandedMode, showLoginPrompt, showShareSheet} from '@devvit/web/client';
-import {addDays, clock, DAYS, GOAL, numbered, scoreText, shopOn, squares, tally, toDate} from '../shared/days.ts';
+import {addDays, clock, DAYS, GOAL, numbered, PER_PAGE, scoreText, shopOn, squares, tally, toDate} from '../shared/days.ts';
 import {canMake, SHOPS} from '../shared/shops.ts';
 
 // splash.html (inside the post) and game.html (expanded) share this file.
@@ -312,11 +312,38 @@ function card(html, actions = {}) {
   for (const [id, fn] of Object.entries(actions)) { const b = $('card').querySelector('#' + id); if (b) b.onclick = fn; }
   $('overlay').hidden = false;
 }
+// A player's snoovatar, or their initial if they have none or it won't load.
+const avatar = r => `<i class="face" aria-hidden="true">${esc(r.name[0].toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="">` : ''}</i>`;
+document.addEventListener('error', e => { if (e.target.matches?.('.face img')) e.target.remove(); }, true);
+// One page of the leaderboard. The player's own row is always there: last, if it isn't on this page.
+function boardRows({rows}) {
+  const list = rows.some(r => r.name === info.me?.name) || !info.me ? rows : [...rows, info.me];
+  return list.map((r, i) => `<li class="${r.name === info.me?.name ? 'me' : ''}${i && r.rank !== list[i - 1].rank + 1 ? ' gap' : ''}"><span>${r.rank}</span>${avatar(r)}<b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('');
+}
+const pageText = ({page, players, rows}) => `${page * PER_PAGE + 1}–${page * PER_PAGE + rows.length} of ${players}`;
 function board() {
-  if (!info.top.length) return '';
-  const rows = info.top.slice(0, 5);
-  if (info.me && !rows.some(r => r.rank === info.me.rank)) rows.push(info.me);
-  return `<ol class="board">${rows.map((r, i) => `<li class="${r.rank === info.me?.rank ? 'me' : ''}${i && r.rank > rows[i - 1].rank + 1 ? ' gap' : ''}"><span>${r.rank}</span><b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('')}</ol>`;
+  const b = info.board;
+  if (!b.players) return '';
+  return `<ol class="board">${boardRows(b)}</ol>` + (b.players > PER_PAGE ? `<div class="pager">
+    <button id="prev" aria-label="Faster times" disabled>‹</button><span id="page" aria-live="polite">${pageText(b)}</span><button id="next" aria-label="Slower times">›</button></div>` : '');
+}
+function bindPager() {
+  const prev = $('prev'), next = $('next'), label = $('page'), list = document.querySelector('.board');
+  if (!prev) return;
+  let at = 0, busy = false;
+  const turn = by => async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const b = await api('board', {page:at + by});
+      at = b.page;
+      list.style.minHeight = list.offsetHeight + 'px';   // a short last page keeps the buttons in place
+      list.innerHTML = boardRows(b); label.textContent = pageText(b);
+      prev.disabled = !at; next.disabled = (at + 1) * PER_PAGE >= b.players;
+    } catch { label.textContent = "Didn't load. Try again."; }
+    busy = false;
+  };
+  prev.onclick = turn(-1); next.onclick = turn(1);
 }
 function home() {
   reset(seedOf(day), 'idle'); drawOrders(); syncHud(); syncBar();
@@ -349,6 +376,7 @@ function showResult() {
     <div class="row"><button class="${main ? 'alt' : 'go'}" id="share">Share</button><button class="alt" id="again">Practice</button></div>`,
     {again:startPractice, login:() => showLoginPrompt(), retry:async () => { await submit(r); showResult(); },
       share:() => showShareSheet({title:numbered('Pour Decisions', no), text:`${scoreText(day, no, r)}\n\nCan you beat my time?`}).catch(() => {})});
+  bindPager();
 }
 
 /* ---------- opening a day ---------- */

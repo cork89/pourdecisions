@@ -10,11 +10,20 @@ import { fakes } from './fakes.ts';
 const root = new URL('../', import.meta.url);
 const port = Number(process.env.PORT ?? 7474);
 const { redis, reddit } = fakes();
-const rivals = { espresso_emma: 71_300, latte_larry: 88_900, boba_fett_fan: 104_200, mocha_mo: 131_700, decaf_dan: 162_400, tea_total: 201_000 };
-for (const [member, score] of Object.entries(rivals)) await redis.zAdd(`board:${gameDay(Date.now())}`, { member, score });
+const rivals: Record<string, number> = { espresso_emma: 71_300, latte_larry: 88_900, boba_fett_fan: 104_200, mocha_mo: 131_700, decaf_dan: 162_400, tea_total: 201_000 };
+for (let i = 1; i <= 17; i++) rivals[`regular_${i}`] = 205_000 + i * 7_300; // enough for several leaderboard pages
+for (const [member, score] of Object.entries(rivals)) await redis.zAdd(`times:${gameDay(Date.now())}`, { member: `t2_${member}`, score });
+
+// Stand-in snoovatars: full-body and see-through, like the real ones. Every third rival has none; one is broken.
+const snoo = (hue: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 600"><g fill="hsl(${hue} 70% 55%)"><rect x="115" y="290" width="150" height="190" rx="50"/><rect x="130" y="460" width="45" height="110" rx="20"/><rect x="205" y="460" width="45" height="110" rx="20"/></g><path d="M190 90 215 35" stroke="#222" stroke-width="9"/><circle cx="218" cy="35" r="17" fill="#fff" stroke="#222" stroke-width="6"/><ellipse cx="190" cy="185" rx="125" ry="100" fill="#fff" stroke="#222" stroke-width="8"/><circle cx="145" cy="175" r="22" fill="#f43"/><circle cx="235" cy="175" r="22" fill="#f43"/><path d="M145 225q45 32 90 0" fill="none" stroke="#222" stroke-width="9"/></svg>`)}`;
+const names = Object.keys(rivals);
+reddit.getSnoovatarUrl = async (name) => {
+  const i = names.indexOf(name);
+  return i === 3 ? '/broken.png' : i % 3 === 2 ? undefined : snoo(200 + i * 47);
+};
 
 // Today's post, made the way the daily job makes it, so it has a number.
-await createApp({ redis, reddit, context: { username: undefined, subredditName: 'local_dev', postData: undefined } }).request('/internal/cron/daily', { method: 'POST' });
+await createApp({ redis, reddit, context: { userId: undefined, username: undefined, subredditName: 'local_dev', postData: undefined } }).request('/internal/cron/daily', { method: 'POST' });
 
 const types: Record<string, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 createServer(
@@ -22,8 +31,10 @@ createServer(
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
       const from = new URL(req.headers.get('referer') ?? req.url).searchParams;
+      const username = from.has('guest') ? undefined : from.get('user') || 'you';
       const context = {
-        username: from.has('guest') ? undefined : from.get('user') || 'you',
+        username,
+        userId: username ? (`t2_${username}` as const) : undefined,
         subredditName: 'local_dev',
         postData: from.get('day') ? { day: from.get('day')! } : undefined,
       };

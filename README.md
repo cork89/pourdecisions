@@ -19,7 +19,7 @@ On a keyboard: Space pours, R reverses, D dumps, M mutes.
 
 ## Leaderboard and streaks
 
-- Logged-in players appear on that day's leaderboard, fastest first. Once you finish, your own rank is always shown, even if you're far down the list.
+- Logged-in players appear on that day's leaderboard, fastest first, five to a page, with their snoovatars. Once you finish, your own rank is always shown, even if you're far down the list.
 - Playing each day's shop on its own day builds a streak.
 - You can play logged out. Log in afterwards to add your time to the leaderboard.
 
@@ -31,7 +31,7 @@ Posts are numbered as they are created: the first day posted in your subreddit i
 
 ## Data
 
-For each player the app stores their Reddit username, their run and result for each day, and their streak. It is kept in the app's own Reddit-hosted storage and used only to run the game. Nothing is sent outside Reddit.
+For each player the app stores their Reddit user id, their run and result for each day, and their streak. Usernames and snoovatars are looked up from the id and kept for a day at most. Players whose accounts are gone are left off the leaderboard. The data is kept in the app's own Reddit-hosted storage and used only to run the game. Nothing is sent outside Reddit.
 
 ## Development
 

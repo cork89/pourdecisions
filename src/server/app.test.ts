@@ -10,7 +10,7 @@ const GOOD = { time: 90, marks: 'gggyggrgg' };
 function setup(subredditName = 'pourdecisions') {
   const f = fakes();
   const clock = { now: Date.parse('2026-12-28T12:00:00Z') }; // a Monday
-  const context: any = { username: 'ana', subredditName, postData: { day: '2026-12-28' } };
+  const context: any = { username: 'ana', get userId() { return this.username && `t2_${this.username}`; }, subredditName, postData: { day: '2026-12-28' } };
   const app = createApp({ ...f, context, now: () => clock.now });
   const call = async (path: string, body: object = {}) => {
     const res = await app.request(path, { method: 'POST', body: JSON.stringify(body) });
@@ -46,7 +46,53 @@ test('one scored try: the first finish stands', async () => {
   assert.equal((await s.play('ana')).data.result.time, 90);
   const again = await s.play('ana', { ...GOOD, time: 40 });
   assert.equal(again.data.result.time, 90);
-  assert.equal(again.data.top.length, 1);
+  assert.equal(again.data.board.rows.length, 1);
+});
+
+test('leaderboard pages through every player', async () => {
+  const s = setup();
+  for (let i = 1; i <= 12; i++) await s.redis.zAdd('times:2026-12-28', { member: `t2_p${i}`, score: i * 1000 });
+  const page = async (page: unknown) => (await s.call('/api/board', { page })).data;
+  assert.deepEqual((await s.call('/api/init')).data.board, await page(0));
+  assert.deepEqual((await page(1)).rows.map((r: any) => [r.rank, r.name]), [6, 7, 8, 9, 10].map((n) => [n, `p${n}`]));
+  assert.deepEqual((await page(2)).rows.map((r: any) => r.rank), [11, 12]);
+  assert.equal((await page(2)).players, 12);
+  for (const [asked, got] of [[99, 2], [-1, 0], [1.5, 0], ['x', 0]]) assert.equal((await page(asked)).page, got);
+});
+
+test('names and snoovatars are looked up from the player id', async () => {
+  const s = setup();
+  const url = 'https://i.redd.it/snoovatar/avatars/ana.png';
+  s.reddit.getSnoovatarUrl = async (name) => (name === 'ana' ? url : undefined);
+  assert.equal((await s.play('ana')).data.me.avatar, url);
+  const seen = async () => (await s.call('/api/board')).data.rows.map((r: any) => [r.name, r.avatar]);
+  await s.play('ben', { ...GOOD, time: 95 });
+  assert.deepEqual(await seen(), [['ana', url], ['ben', null]]);
+  assert.deepEqual((await s.redis.zRange('times:2026-12-28', 0, 9)).map((r) => r.member), ['t2_ana', 't2_ben']);
+
+  // Once the saved profiles expire, anyone looking brings them back.
+  await s.redis.del('profile:t2_ana', 'profile:t2_ben');
+  assert.deepEqual(await seen(), [['ana', url], ['ben', null]]);
+
+  // Reddit being down hides names for now, but never removes anyone.
+  await s.redis.del('profile:t2_ana');
+  const { getUserById } = s.reddit;
+  s.reddit.getUserById = async () => { throw new Error('reddit is down'); };
+  assert.deepEqual(await seen(), [['[unavailable]', null], ['ben', null]]);
+  s.reddit.getUserById = getUserById;
+  assert.deepEqual(await seen(), [['ana', url], ['ben', null]]);
+});
+
+test('deleted accounts are left off the leaderboard', async () => {
+  const s = setup();
+  await s.play('ana');
+  await s.play('ben', { ...GOOD, time: 95 });
+  const { getUserById } = s.reddit;
+  s.reddit.getUserById = async (id) => (id === 't2_ana' ? undefined : getUserById(id));
+  await s.redis.del('profile:t2_ana');
+
+  const { data } = await s.call('/api/board');
+  assert.deepEqual([data.players, data.rows.map((r: any) => [r.rank, r.name])], [1, [[1, 'ben']]]);
 });
 
 test('leaderboard ranks fastest first and marks the player', async () => {
@@ -54,7 +100,7 @@ test('leaderboard ranks fastest first and marks the player', async () => {
   await s.play('ana', { ...GOOD, time: 90 });
   await s.play('ben', { ...GOOD, time: 70.25 });
   const { data } = await s.play('cat', { ...GOOD, time: 80 });
-  assert.deepEqual(data.top.map((r: any) => [r.rank, r.name, r.time]), [[1, 'ben', 70.25], [2, 'cat', 80], [3, 'ana', 90]]);
+  assert.deepEqual(data.board.rows.map((r: any) => [r.rank, r.name, r.time]), [[1, 'ben', 70.25], [2, 'cat', 80], [3, 'ana', 90]]);
   assert.equal(data.me.rank, 2);
 });
 
@@ -66,7 +112,7 @@ test('a failed leaderboard write is repaired by a retry', async () => {
   assert.equal((await s.call('/api/init')).data.me, null);
   s.redis.zAdd = zAdd;
   const { data } = await s.call('/api/finish', GOOD);
-  assert.deepEqual([data.me.rank, data.top.length, data.streak], [1, 1, 1]);
+  assert.deepEqual([data.me.rank, data.board.rows.length, data.streak], [1, 1, 1]);
   assert.equal((await s.call('/api/finish', GOOD)).data.streak, 1);
 });
 
@@ -117,7 +163,7 @@ test('changing the day and resetting work only in a test subreddit', async () =>
   await dev.play('ana');
   await dev.call('/api/reset', { all: true });
   const { data } = await dev.call('/api/init');
-  assert.deepEqual([data.result, data.top.length, data.streak], [null, 0, 0]);
+  assert.deepEqual([data.result, data.board.rows.length, data.streak], [null, 0, 0]);
 });
 
 test('daily job posts each day once and can retry after a failure', async () => {

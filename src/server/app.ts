@@ -1,25 +1,30 @@
 import type { Context as DevvitContext, reddit as Reddit, redis as Redis } from '@devvit/web/server';
-import type { UiResponse } from '@devvit/web/shared';
+import type { T2, UiResponse } from '@devvit/web/shared';
 import { Hono, type Context } from 'hono';
-import { addDays, gameDay, GOAL, isDay, numbered, served, shopOn, type Info, type Result } from '../shared/days.ts';
+import { addDays, gameDay, GOAL, isDay, numbered, PER_PAGE, served, shopOn, type Board, type Info, type Result, type Row } from '../shared/days.ts';
 
 export type Deps = {
   redis: Pick<
     typeof Redis,
-    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'hLen' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank'
+    'hGet' | 'hMGet' | 'hSet' | 'hSetNX' | 'hDel' | 'hKeys' | 'hLen' | 'get' | 'set' | 'mGet' | 'del' | 'zAdd' | 'zRem' | 'zRange' | 'zRank' | 'zCard'
   >;
-  reddit: Pick<typeof Reddit, 'submitCustomPost'>;
-  context: Pick<DevvitContext, 'username' | 'subredditName' | 'postData'>;
+  reddit: Pick<typeof Reddit, 'submitCustomPost' | 'getSnoovatarUrl' | 'getUserById'>;
+  context: Pick<DevvitContext, 'userId' | 'username' | 'subredditName' | 'postData'>;
   now?: () => number;
 };
 
+// Players are stored by Reddit id only. Names and snoovatars are looked up from the id and kept for a
+// day at most, so they don't outlive a deleted account.
+//
 // Redis layout, separate for every subreddit the app is installed in:
-//   u:<username>  hash    <day>:start | run | result, and streak ("<last day>:<count>")
-//   board:<day>   sorted  username -> time in milliseconds
+//   player:<id>   hash    <day>:start | run | result, and streak ("<last day>:<count>")
+//   times:<day>   sorted  player id -> time in milliseconds
+//   profile:<id>  string  {name, avatar}, expires after a day
 //   posts         hash    <day> -> post id, so the daily job never posts a day twice
 //   numbers       hash    <day> -> post number: 1 for the first day posted here, then 2, 3...
-const userKey = (name: string) => `u:${name}`;
-const boardKey = (day: string) => `board:${day}`;
+const userKey = (id: string) => `player:${id}`;
+const boardKey = (day: string) => `times:${day}`;
+const profileKey = (id: string) => `profile:${id}`;
 
 export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
   const app = new Hono();
@@ -36,17 +41,78 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
 
   const numberOf = async (day: string) => Number(await redis.hGet('numbers', day)) || null;
 
+  async function boardPage(day: string, wanted: unknown): Promise<Board> {
+    const players = await redis.zCard(boardKey(day));
+    const last = Math.max(0, Math.ceil(players / PER_PAGE) - 1);
+    const page = Number.isInteger(wanted) ? Math.min(Math.max(wanted as number, 0), last) : 0;
+    const from = page * PER_PAGE;
+    const rows = await redis.zRange(boardKey(day), from, from + PER_PAGE - 1, { by: 'rank' });
+    const who = await profiles(rows.map((r) => r.member as T2));
+    const gone = rows.filter((_, i) => who[i] === 'gone');
+    if (gone.length) {
+      // Deleted or suspended accounts leave the board. A suspended player who returns is put back by the client.
+      await redis.zRem(boardKey(day), gone.map((r) => r.member));
+      return boardPage(day, wanted);
+    }
+    return { page, players, rows: rows.map((r, i) => ({ rank: from + i + 1, time: r.score / 1000, ...(who[i] as Profile) })) };
+  }
+
+  /* ---------- players ---------- */
+  type Profile = Pick<Row, 'name' | 'avatar'>;
+  const player = () => (context.userId && context.username ? { id: context.userId, name: context.username } : null);
+
+  async function keepProfile(id: string, p: Profile) {
+    await redis.set(profileKey(id), JSON.stringify(p), { expiration: new Date(now() + 864e5) });
+    return p;
+  }
+
+  async function profiles(ids: T2[]): Promise<(Profile | 'gone')[]> {
+    if (!ids.length) return [];
+    const saved = await redis.mGet(ids.map(profileKey));
+    return Promise.all(ids.map((id, i) => (saved[i] ? (JSON.parse(saved[i]) as Profile) : fetchProfile(id))));
+  }
+
+  async function fetchProfile(id: T2): Promise<Profile | 'gone'> {
+    try {
+      const user = await reddit.getUserById(id);
+      if (!user) return 'gone';
+      return await keepProfile(id, { name: user.username, avatar: (await user.getSnoovatarUrl()) ?? null });
+    } catch (e) {
+      console.error('profile lookup', e);
+      return { name: '[unavailable]', avatar: null }; // not kept, so the next look tries again
+    }
+  }
+
+  // A player's own visits refresh their profile, so a new snoovatar shows up straight away.
+  async function myProfile({ id, name }: { id: T2; name: string }): Promise<Profile> {
+    try {
+      return await keepProfile(id, { name, avatar: (await reddit.getSnoovatarUrl(name)) ?? null });
+    } catch (e) {
+      console.error('snoovatar lookup', e);
+      const old = await redis.get(profileKey(id));
+      return { name, avatar: old ? (JSON.parse(old) as Profile).avatar : null };
+    }
+  }
+
+  async function forgetDays(id: string, days: Iterable<string>) {
+    for (const d of days) {
+      await redis.zRem(boardKey(d), [id]);
+      await redis.hDel(userKey(id), ['start', 'run', 'result'].map((f) => `${d}:${f}`));
+    }
+  }
+
   async function info(day: string): Promise<Info> {
-    const name = context.username;
-    const [no, top, mine, place] = await Promise.all([
+    const p = player();
+    const [no, mine] = await Promise.all([
       numberOf(day),
-      redis.zRange(boardKey(day), 0, 9, { by: 'rank' }),
-      name ? redis.hMGet(userKey(name), [`${day}:start`, `${day}:run`, `${day}:result`, 'streak']) : [],
-      name ? redis.zRank(boardKey(day), name) : undefined,
+      p ? redis.hMGet(userKey(p.id), [`${day}:start`, `${day}:run`, `${day}:result`, 'streak']) : [],
     ]);
     const [start, run, saved, streak] = mine;
     const result: Result | null = saved ? JSON.parse(saved) : null;
     const [last, count] = (streak ?? '').split(':');
+    const profile = p && result ? await myProfile(p) : null;
+    const board = await boardPage(day, 0);
+    const place = p && result ? await redis.zRank(boardKey(day), p.id) : undefined;
     return {
       day,
       no,
@@ -55,35 +121,42 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
       run: run ?? null,
       result,
       streak: last === day || last === addDays(day, -1) ? Number(count) : 0,
-      top: top.map((r, i) => ({ rank: i + 1, name: r.member, time: r.score / 1000 })),
-      me: name && result && place != null ? { rank: place + 1, name, time: result.time } : null,
+      board,
+      me: profile && result && place != null ? { rank: place + 1, time: result.time, ...profile } : null,
     };
   }
 
   /* ---------- game ---------- */
   app.post('/api/init', async (c) => c.json(await info((await body(c)).day)));
 
+  app.post('/api/board', async (c) => {
+    const { day, page } = await body(c);
+    return c.json(await boardPage(day, page));
+  });
+
   app.post('/api/start', async (c) => {
     const { day } = await body(c);
-    if (!context.username) return c.json({ error: 'log in first' }, 401);
-    await redis.hSetNX(userKey(context.username), `${day}:start`, String(now()));
+    const p = player();
+    if (!p) return c.json({ error: 'log in first' }, 401);
+    await redis.hSetNX(userKey(p.id), `${day}:start`, String(now()));
     return c.json({ ok: true });
   });
 
   app.post('/api/save', async (c) => {
     const { day, run } = await body(c);
-    if (!context.username) return c.json({ error: 'log in first' }, 401);
+    const p = player();
+    if (!p) return c.json({ error: 'log in first' }, 401);
     if (typeof run !== 'string' || run.length > 8000) return c.json({ error: 'bad run' }, 400);
-    const key = userKey(context.username);
+    const key = userKey(p.id);
     if (!(await redis.hGet(key, `${day}:result`))) await redis.hSet(key, { [`${day}:run`]: run });
     return c.json({ ok: true });
   });
 
   app.post('/api/finish', async (c) => {
     const { day, time, marks } = await body(c);
-    const name = context.username;
-    if (!name) return c.json({ error: 'log in first' }, 401);
-    const key = userKey(name);
+    const p = player();
+    if (!p) return c.json({ error: 'log in first' }, 401);
+    const key = userKey(p.id);
     const start = await redis.hGet(key, `${day}:start`);
     if (!plausible(time, marks, start)) return c.json({ error: 'bad score' }, 400);
 
@@ -92,7 +165,7 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
     // after a failed write still puts the player on the board.
     const first = await redis.hSetNX(key, `${day}:result`, JSON.stringify(result));
     const kept: Result = first ? result : JSON.parse((await redis.hGet(key, `${day}:result`))!);
-    await redis.zAdd(boardKey(day), { member: name, score: Math.round(kept.time * 1000) });
+    await redis.zAdd(boardKey(day), { member: p.id, score: Math.round(kept.time * 1000) });
     await redis.hDel(key, [`${day}:run`]);
     await bumpStreak(key, day);
     return c.json(await info(day));
@@ -118,15 +191,13 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
   app.post('/api/reset', async (c) => {
     const { day, all } = await body(c);
     if (!testing()) return c.json({ error: 'test subreddits only' }, 403);
-    const name = context.username;
-    if (!name) return c.json({ ok: true });
-    const key = userKey(name);
-    const days = all ? new Set((await redis.hKeys(key)).map((f) => f.split(':')[0]!).filter(isDay)) : [day];
-    for (const d of days) {
-      await redis.zRem(boardKey(d), [name]);
-      await redis.hDel(key, ['start', 'run', 'result'].map((f) => `${d}:${f}`));
-    }
-    if (all) await redis.del(key);
+    const p = player();
+    if (!p) return c.json({ ok: true });
+    if (all) {
+      const days = (await redis.hKeys(userKey(p.id))).map((f) => f.split(':')[0]!).filter(isDay);
+      await forgetDays(p.id, new Set(days));
+      await redis.del(userKey(p.id), profileKey(p.id));
+    } else await forgetDays(p.id, [day]);
     return c.json({ ok: true });
   });
 
