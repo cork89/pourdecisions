@@ -154,6 +154,31 @@ test('logged-out players can look but not save', async () => {
   for (const p of ['start', 'save', 'finish']) assert.equal((await s.call(`/api/${p}`, GOOD)).status, 401);
 });
 
+test('logged-out players see where they rank, and nothing is stored', async () => {
+  const s = setup();
+  for (let i = 1; i <= 12; i++) await s.redis.zAdd('times:2026-12-28', { member: `t2_p${i}`, score: i * 1000 });
+  s.context.username = undefined;
+  const look = async (time: unknown, page = 0) => (await s.call('/api/board', { time, page })).data;
+  const names = (b: any) => b.rows.map((r: any) => `${r.rank} ${r.name}${r.you ? '*' : ''}`);
+
+  assert.deepEqual(names(await look(2.5)), ['1 p1', '2 p2', '3 You*', '4 p3', '5 p4']);
+  assert.deepEqual(names(await look(2.5, 1)), ['6 p5', '7 p6', '8 p7', '9 p8', '10 p9']);
+  assert.deepEqual(names(await look(2.5, 2)), ['11 p10', '12 p11', '13 p12']);
+  assert.deepEqual(names(await look(5)), ['1 p1', '2 p2', '3 p3', '4 p4', '5 p5']); // a tie ranks below
+  assert.deepEqual(names(await look(5, 1)).slice(0, 2), ['6 You*', '7 p6']);
+  assert.deepEqual(names(await look(99, 2)), ['11 p11', '12 p12', '13 You*']);
+  const far = await look(99);
+  assert.deepEqual([far.players, far.guest.rank], [13, 13]);
+  for (const bad of ['5', -1, null]) assert.equal((await look(bad)).guest, undefined);
+  assert.equal(await s.redis.zCard('times:2026-12-28'), 12);
+
+  s.context.username = 'ana'; // only for logged-out players
+  assert.equal((await look(2.5)).guest, undefined);
+  s.context.username = undefined;
+  s.context.postData.day = '2026-12-27';
+  assert.deepEqual(names(await look(9)), ['1 You*']); // nobody else has played
+});
+
 test('changing the day and resetting work only in a test subreddit', async () => {
   const live = setup();
   assert.equal((await live.call('/api/init', { day: '2026-12-30' })).data.day, '2026-12-28');

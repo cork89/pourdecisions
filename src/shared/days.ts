@@ -6,10 +6,10 @@ export const GOAL = 100; // dollars to win
 export const DAY_STARTS_UTC = 5;
 
 export type Result = { time: number; marks: string }; // seconds, and one letter per event
-export type Row = { rank: number; name: string; time: number; avatar: string | null }; // avatar: snoovatar image URL
+export type Row = { rank: number; name: string; time: number; avatar: string | null; you?: boolean }; // avatar: snoovatar image URL
 export const PER_PAGE = 5;
-/** One page of a day's leaderboard, counted from 0. */
-export type Board = { page: number; players: number; rows: Row[] };
+/** One page of a day's leaderboard, counted from 0. `guest` is where a logged-out player's time would rank. */
+export type Board = { page: number; players: number; rows: Row[]; guest?: Row };
 /** What the server knows about one player on one day. */
 export type Info = {
   day: string;

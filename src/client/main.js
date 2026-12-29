@@ -76,7 +76,11 @@ async function load() {
 }
 async function submit(result) {
   mine.result = result; mine.run = null; keep();
-  if (!user) return;
+  if (!user) {
+    // Logged-out times are never saved: this only asks where the time would rank.
+    try { info = {...info, board:await api('board', {page:0, time:result.time})}; } catch {}
+    return;
+  }
   try { info = await api('finish', {time:result.time, marks:result.marks}); mine.result = info.result; keep(); }
   catch { info = {...info, unsaved:true}; }
 }
@@ -293,7 +297,7 @@ async function end() {
   S.on = false;
   const r = {time:S.time, marks:S.marks};
   if (S.mode === 'practice') return showPractice(r);
-  card(`<h1>$${GOAL} in ${clock(r.time)}</h1><p>Saving your time…</p>`);
+  card(`<h1>$${GOAL} in ${clock(r.time)}</h1><p>${user ? 'Saving your time' : 'Checking your rank'}…</p>`);
   await submit(r);
   showResult();
 }
@@ -316,9 +320,10 @@ function card(html, actions = {}) {
 const avatar = r => `<i class="face" aria-hidden="true">${esc(r.name[0].toUpperCase())}${r.avatar ? `<img src="${esc(r.avatar)}" alt="">` : ''}</i>`;
 document.addEventListener('error', e => { if (e.target.matches?.('.face img')) e.target.remove(); }, true);
 // One page of the leaderboard. The player's own row is always there: last, if it isn't on this page.
-function boardRows({rows}) {
-  const list = rows.some(r => r.name === info.me?.name) || !info.me ? rows : [...rows, info.me];
-  return list.map((r, i) => `<li class="${r.name === info.me?.name ? 'me' : ''}${i && r.rank !== list[i - 1].rank + 1 ? ' gap' : ''}"><span>${r.rank}</span>${avatar(r)}<b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('');
+function boardRows({rows, guest}) {
+  const me = guest ?? info.me;
+  const list = rows.some(r => r.you) || !me ? rows : [...rows, {...me, you:true}];
+  return list.map((r, i) => `<li class="${r.you ? 'me' : ''}${i && r.rank !== list[i - 1].rank + 1 ? ' gap' : ''}"><span>${r.rank}</span>${avatar(r)}<b>${esc(r.name)}</b><span>${exact(r.time)}</span></li>`).join('');
 }
 const pageText = ({page, players, rows}) => `${page * PER_PAGE + 1}–${page * PER_PAGE + rows.length} of ${players}`;
 function board() {
@@ -335,7 +340,7 @@ function bindPager() {
     if (busy) return;
     busy = true;
     try {
-      const b = await api('board', {page:at + by});
+      const b = await api('board', {page:at + by, time:user ? undefined : mine.result?.time});
       at = b.page;
       list.style.minHeight = list.offsetHeight + 'px';   // a short last page keeps the buttons in place
       list.innerHTML = boardRows(b); label.textContent = pageText(b);
@@ -369,7 +374,7 @@ function showResult() {
   card(`${no ? `<span class="no">#${no}</span>` : ''}
     <h1>$${GOAL} in ${clock(r.time)}</h1>
     <div class="marks" aria-hidden="true">${squares(r.marks)}</div>
-    ${info.unsaved ? "<p>Your time hasn't been saved. Check your connection and try again.</p>" : !user ? '<p>Log in to put this time on the leaderboard and start a streak.</p>' : ''}
+    ${info.unsaved ? "<p>Your time hasn't been saved. Check your connection and try again.</p>" : !user ? '<p>Log in to save your time and start a streak.</p>' : ''}
     ${board()}
     ${info.streak ? `<p>Streak: <b>${info.streak} ${info.streak === 1 ? 'day' : 'days'}</b></p>` : ''}
     ${main}

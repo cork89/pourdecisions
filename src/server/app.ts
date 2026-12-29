@@ -41,20 +41,48 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
 
   const numberOf = async (day: string) => Number(await redis.hGet('numbers', day)) || null;
 
-  async function boardPage(day: string, wanted: unknown): Promise<Board> {
-    const players = await redis.zCard(boardKey(day));
+  // How many saved times are as fast as this one or faster. Redis here can't count by score, so search by rank.
+  async function countUpTo(day: string, ms: number, players: number) {
+    let lo = 0;
+    let hi = players;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const [row] = await redis.zRange(boardKey(day), mid, mid, { by: 'rank' });
+      if (row && row.score <= ms) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** `guestTime` slots a logged-out player's time into the page without storing it. */
+  async function boardPage(day: string, wanted: unknown, guestTime?: number): Promise<Board> {
+    const saved = await redis.zCard(boardKey(day));
+    const at = guestTime === undefined ? Infinity : await countUpTo(day, Math.round(guestTime * 1000), saved);
+    const guest: Row | undefined = guestTime === undefined ? undefined : { rank: at + 1, name: 'You', time: guestTime, avatar: null, you: true };
+    const players = saved + (guest ? 1 : 0);
     const last = Math.max(0, Math.ceil(players / PER_PAGE) - 1);
     const page = Number.isInteger(wanted) ? Math.min(Math.max(wanted as number, 0), last) : 0;
-    const from = page * PER_PAGE;
-    const rows = await redis.zRange(boardKey(day), from, from + PER_PAGE - 1, { by: 'rank' });
-    const who = await profiles(rows.map((r) => r.member as T2));
-    const gone = rows.filter((_, i) => who[i] === 'gone');
+    // Everyone the guest beats moves down one place, so the saved rows to fetch start one earlier after them.
+    const first = page * PER_PAGE;
+    const here = at >= first && at < first + PER_PAGE;
+    const from = first - (at < first ? 1 : 0);
+    const found = await redis.zRange(boardKey(day), from, from + PER_PAGE - (here ? 2 : 1), { by: 'rank' });
+    const who = await profiles(found.map((r) => r.member as T2));
+    const gone = found.filter((_, i) => who[i] === 'gone');
     if (gone.length) {
       // Deleted or suspended accounts leave the board. A suspended player who returns is put back by the client.
       await redis.zRem(boardKey(day), gone.map((r) => r.member));
-      return boardPage(day, wanted);
+      return boardPage(day, wanted, guestTime);
     }
-    return { page, players, rows: rows.map((r, i) => ({ rank: from + i + 1, time: r.score / 1000, ...(who[i] as Profile) })) };
+    const me = player()?.id;
+    const rows: Row[] = found.map((r, i) => ({
+      rank: from + i + (from + i >= at ? 2 : 1),
+      time: r.score / 1000,
+      ...(who[i] as Profile),
+      you: r.member === me,
+    }));
+    if (guest && here) rows.splice(at - first, 0, guest);
+    return { page, players, rows, guest };
   }
 
   /* ---------- players ---------- */
@@ -130,8 +158,9 @@ export function createApp({ redis, reddit, context, now = Date.now }: Deps) {
   app.post('/api/init', async (c) => c.json(await info((await body(c)).day)));
 
   app.post('/api/board', async (c) => {
-    const { day, page } = await body(c);
-    return c.json(await boardPage(day, page));
+    const { day, page, time } = await body(c);
+    const guest = !player() && typeof time === 'number' && time >= 0 && time < 36000;
+    return c.json(await boardPage(day, page, guest ? time : undefined));
   });
 
   app.post('/api/start', async (c) => {
